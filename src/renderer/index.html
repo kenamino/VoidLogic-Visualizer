@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Java Logic Visualizer</title>
+  <!-- Security: restrict resource loading -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data:;" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+  <style>
+    /* ── Reset & Base ─────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg:         #060d1a;
+      --bg2:        #0a1628;
+      --bg3:        #0d1f38;
+      --border:     rgba(57,255,20,0.12);
+      --border2:    rgba(57,255,20,0.22);
+      --green:      #39ff14;
+      --green-dim:  rgba(57,255,20,0.5);
+      --green-faint:rgba(57,255,20,0.15);
+      --cyan:       #00d4ff;
+      --orange:     #ff6b35;
+      --purple:     #b44fff;
+      --yellow:     #ffd700;
+      --text:       rgba(168,216,168,0.85);
+      --text-dim:   rgba(168,216,168,0.45);
+      --text-faint: rgba(168,216,168,0.25);
+      --font:       'JetBrains Mono', 'Courier New', monospace;
+      --radius:     2px;
+    }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 11px; }
+
+    /* ── Scrollbar ────────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: var(--bg); }
+    ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 2px; }
+
+    /* ── Layout ───────────────────────────────────────────────── */
+    #app { display: flex; flex-direction: column; height: 100vh; width: 100vw; overflow: hidden; }
+
+    /* ── Header ───────────────────────────────────────────────── */
+    #header {
+      flex-shrink: 0;
+      height: 48px;
+      background: var(--bg2);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      padding: 0 16px 0 80px; /* 80px left for macOS traffic lights */
+      gap: 16px;
+      -webkit-app-region: drag; /* Allow dragging window by header */
+      user-select: none;
+    }
+    #header * { -webkit-app-region: no-drag; }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 28px; height: 28px;
+      background: var(--bg3);
+      border: 1px solid var(--border2);
+      border-radius: var(--radius);
+      display: flex; align-items: center; justify-content: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .brand-icon::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(135deg, rgba(57,255,20,0.05) 0%, transparent 60%);
+    }
+    .brand-title { font-size: 13px; font-weight: 700; color: var(--green); letter-spacing: 0.15em; }
+    .brand-sub { font-size: 9px; color: var(--text-dim); letter-spacing: 0.1em; }
+    .header-spacer { flex: 1; }
+    .header-stat { text-align: center; }
+    .header-stat .lbl { font-size: 8px; color: var(--green-dim); letter-spacing: 0.15em; }
+    .header-stat .val { font-size: 15px; font-weight: 700; color: var(--green); line-height: 1; }
+    .source-badge {
+      padding: 3px 8px;
+      border: 1px solid;
+      border-radius: var(--radius);
+      font-size: 9px;
+      letter-spacing: 0.1em;
+      font-weight: 600;
+    }
+    .source-badge.demo { border-color: var(--cyan); color: var(--cyan); }
+    .source-badge.live { border-color: var(--green); color: var(--green); animation: badge-pulse 2s ease-in-out infinite; }
+    @keyframes badge-pulse { 0%,100%{opacity:1} 50%{opacity:0.6} }
+
+    /* ── Buttons ──────────────────────────────────────────────── */
+    .btn {
+      padding: 5px 12px;
+      background: transparent;
+      border: 1px solid var(--border2);
+      color: var(--green-dim);
+      font-family: var(--font);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.1em;
+      cursor: pointer;
+      border-radius: var(--radius);
+      transition: all 0.15s;
+      white-space: nowrap;
+    }
+    .btn:hover { border-color: var(--green); color: var(--green); background: var(--green-faint); }
+    .btn:active { transform: scale(0.97); }
+    .btn.primary { border-color: var(--cyan); color: var(--cyan); }
+    .btn.primary:hover { background: rgba(0,212,255,0.1); }
+    .btn.accent { border-color: var(--orange); color: var(--orange); }
+    .btn.accent:hover { background: rgba(255,107,53,0.1); }
+    .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+    /* ── Main Content ─────────────────────────────────────────── */
+    #content { flex: 1; display: flex; overflow: hidden; }
+
+    /* ── Left Panel ───────────────────────────────────────────── */
+    #panel {
+      width: 280px;
+      flex-shrink: 0;
+      background: var(--bg2);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .section-hdr {
+      padding: 6px 12px;
+      font-size: 9px;
+      font-weight: 700;
+      letter-spacing: 0.18em;
+      color: var(--green-dim);
+      border-bottom: 1px solid var(--border);
+      background: var(--bg3);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .section-hdr .count { margin-left: auto; color: var(--green); }
+    .section-scroll { overflow-y: auto; }
+
+    /* Node list items */
+    .node-item {
+      padding: 7px 12px;
+      border-bottom: 1px solid var(--border);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      transition: background 0.12s;
+    }
+    .node-item:hover { background: var(--bg3); }
+    .node-item.active { background: rgba(57,255,20,0.06); border-left: 2px solid var(--green); }
+    .node-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .node-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+    .node-pkg { font-size: 9px; color: var(--text-faint); letter-spacing: 0.04em; }
+    .type-badge {
+      font-size: 8px; padding: 1px 5px;
+      border: 1px solid; border-radius: var(--radius);
+      letter-spacing: 0.08em; flex-shrink: 0; opacity: 0.85;
+    }
+
+    /* Stats */
+    .stat-row {
+      padding: 5px 12px;
+      display: flex; justify-content: space-between; align-items: center;
+      border-bottom: 1px solid var(--border);
+    }
+    .stat-row .k { font-size: 9px; color: var(--text-dim); letter-spacing: 0.1em; }
+    .stat-row .v { font-size: 12px; font-weight: 700; color: var(--green); }
+
+    /* Legend */
+    .legend-wrap { padding: 8px 12px; display: flex; flex-direction: column; gap: 5px; }
+    .legend-item { display: flex; align-items: center; gap: 7px; font-size: 10px; }
+    .legend-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .legend-line { width: 20px; height: 2px; flex-shrink: 0; }
+    .legend-sub { font-size: 9px; color: var(--text-dim); letter-spacing: 0.1em; margin-top: 4px; margin-bottom: 2px; }
+
+    /* Node inspector */
+    .inspector { padding: 10px 12px; overflow-y: auto; flex: 1; }
+    .insp-name { font-size: 12px; font-weight: 700; color: var(--green); margin-bottom: 8px; display: flex; align-items: center; gap: 6px; }
+    .insp-row { display: flex; justify-content: space-between; padding: 3px 0; border-bottom: 1px solid var(--border); }
+    .insp-row .k { font-size: 9px; color: var(--text-dim); letter-spacing: 0.1em; }
+    .insp-row .v { font-size: 10px; color: var(--text); }
+    .method-tag {
+      display: inline-block; font-size: 9px; padding: 1px 5px;
+      border: 1px solid rgba(57,255,20,0.2); color: var(--green-dim);
+      margin: 2px; border-radius: var(--radius);
+    }
+    .conn-row {
+      display: flex; align-items: center; gap: 6px;
+      padding: 3px 0; border-bottom: 1px solid var(--border);
+      font-size: 10px;
+    }
+    .conn-badge {
+      font-size: 8px; padding: 1px 4px; border-radius: var(--radius); font-weight: 700;
+    }
+    .conn-badge.extends   { background: rgba(0,212,255,0.15); color: var(--cyan); }
+    .conn-badge.implements{ background: rgba(180,79,255,0.15); color: var(--purple); }
+    .conn-badge.calls     { background: rgba(255,107,53,0.15); color: var(--orange); }
+    .conn-badge.uses      { background: rgba(255,215,0,0.15);  color: var(--yellow); }
+    .empty-hint { flex: 1; display: flex; align-items: center; justify-content: center; }
+    .empty-hint-inner { text-align: center; color: var(--text-faint); font-size: 10px; }
+    .empty-hint-icon { font-size: 28px; margin-bottom: 8px; opacity: 0.3; }
+
+    /* ── Graph Canvas ─────────────────────────────────────────── */
+    #graph-wrap { flex: 1; position: relative; overflow: hidden; background: var(--bg); }
+    #graph-svg { width: 100%; height: 100%; }
+
+    /* Grid background */
+    #graph-wrap::before {
+      content: '';
+      position: absolute; inset: 0; pointer-events: none;
+      background-image:
+        linear-gradient(rgba(57,255,20,0.03) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(57,255,20,0.03) 1px, transparent 1px);
+      background-size: 40px 40px;
+    }
+
+    /* Zoom controls */
+    #zoom-controls {
+      position: absolute; right: 14px; bottom: 40px;
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .zoom-btn {
+      width: 28px; height: 28px;
+      background: var(--bg2); border: 1px solid var(--border2);
+      color: var(--green-dim); font-size: 14px; font-family: var(--font);
+      cursor: pointer; border-radius: var(--radius);
+      display: flex; align-items: center; justify-content: center;
+      transition: all 0.15s;
+    }
+    .zoom-btn:hover { border-color: var(--green); color: var(--green); background: var(--green-faint); }
+
+    /* Zoom label */
+    #zoom-label {
+      position: absolute; left: 14px; bottom: 36px;
+      font-size: 9px; color: var(--text-dim); letter-spacing: 0.1em;
+    }
+
+    /* Highlight badge */
+    #highlight-badge {
+      position: absolute; top: 12px; right: 14px;
+      padding: 4px 10px; background: rgba(57,255,20,0.1);
+      border: 1px solid var(--green); color: var(--green);
+      font-size: 9px; letter-spacing: 0.15em; font-weight: 700;
+      border-radius: var(--radius); display: none;
+      animation: badge-pulse 2s ease-in-out infinite;
+    }
+
+    /* ── Status Bar ───────────────────────────────────────────── */
+    #status {
+      flex-shrink: 0; height: 26px;
+      background: var(--bg2); border-top: 1px solid var(--border);
+      display: flex; align-items: center; gap: 12px; padding: 0 12px;
+      font-size: 9px; letter-spacing: 0.08em;
+    }
+    .status-item { display: flex; align-items: center; gap: 5px; }
+    .status-item .lbl { color: var(--text-dim); }
+    .status-item .val { color: var(--text); }
+    .status-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--green); box-shadow: 0 0 4px var(--green); animation: badge-pulse 2s ease-in-out infinite; }
+    .status-sep { width: 1px; height: 12px; background: var(--border); }
+    .cursor-blink { display: inline-block; width: 6px; height: 11px; background: var(--green); opacity: 0.8; animation: blink 1.1s step-end infinite; }
+    @keyframes blink { 0%,100%{opacity:0.8} 50%{opacity:0} }
+
+    /* ── Upload Modal ─────────────────────────────────────────── */
+    #modal-overlay {
+      position: fixed; inset: 0;
+      background: rgba(6,13,26,0.85);
+      backdrop-filter: blur(4px);
+      display: none; align-items: center; justify-content: center;
+      z-index: 100;
+    }
+    #modal-overlay.open { display: flex; }
+    #modal {
+      width: 580px;
+      background: var(--bg2);
+      border: 1px solid var(--border2);
+      border-radius: 4px;
+      overflow: hidden;
+      box-shadow: 0 0 60px rgba(57,255,20,0.08), 0 0 120px rgba(0,0,0,0.6);
+    }
+    .modal-hdr {
+      padding: 12px 16px;
+      background: var(--bg3);
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 10px;
+    }
+    .modal-title { font-size: 12px; font-weight: 700; color: var(--green); letter-spacing: 0.12em; flex: 1; }
+    .modal-body { padding: 20px; }
+
+    /* Drop zone */
+    #drop-zone {
+      border: 1px dashed var(--border2);
+      border-radius: 4px;
+      padding: 32px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all 0.2s;
+      position: relative;
+    }
+    #drop-zone:hover, #drop-zone.drag-over {
+      border-color: var(--green);
+      background: var(--green-faint);
+    }
+    #drop-zone input[type=file] {
+      position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%;
+    }
+    .drop-icon { font-size: 32px; margin-bottom: 10px; opacity: 0.4; }
+    .drop-title { font-size: 12px; color: var(--green-dim); font-weight: 600; letter-spacing: 0.08em; }
+    .drop-sub { font-size: 10px; color: var(--text-dim); margin-top: 4px; }
+
+    /* Native picker buttons */
+    .picker-row { display: flex; gap: 10px; margin-top: 14px; }
+    .picker-btn {
+      flex: 1; padding: 10px 8px;
+      background: var(--bg3); border: 1px solid var(--border2);
+      color: var(--text); font-family: var(--font); font-size: 10px;
+      letter-spacing: 0.08em; cursor: pointer; border-radius: var(--radius);
+      transition: all 0.15s; text-align: center;
+    }
+    .picker-btn:hover { border-color: var(--cyan); color: var(--cyan); background: rgba(0,212,255,0.06); }
+    .picker-btn .icon { font-size: 18px; display: block; margin-bottom: 5px; }
+    .picker-btn .label { font-weight: 600; }
+    .picker-btn .sub { font-size: 9px; color: var(--text-dim); margin-top: 2px; }
+
+    /* File list */
+    #file-list { margin-top: 14px; max-height: 120px; overflow-y: auto; }
+    .file-item {
+      padding: 4px 8px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; gap: 8px; font-size: 10px;
+    }
+    .file-item .fi-icon { color: var(--cyan); }
+    .file-item .fi-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file-item .fi-size { color: var(--text-dim); font-size: 9px; }
+
+    /* Error list */
+    #error-list { margin-top: 10px; }
+    .error-item {
+      padding: 4px 8px; background: rgba(255,107,53,0.08);
+      border: 1px solid rgba(255,107,53,0.2); border-radius: var(--radius);
+      font-size: 9px; color: var(--orange); margin-bottom: 4px;
+    }
+
+    /* Modal footer */
+    .modal-footer {
+      padding: 12px 16px;
+      border-top: 1px solid var(--border);
+      display: flex; gap: 10px; align-items: center;
+    }
+    .modal-footer .hint { flex: 1; font-size: 9px; color: var(--text-dim); }
+
+    /* ── Loading Overlay ──────────────────────────────────────── */
+    #loading {
+      position: fixed; inset: 0;
+      background: rgba(6,13,26,0.9);
+      display: none; align-items: center; justify-content: center;
+      z-index: 200; flex-direction: column; gap: 16px;
+    }
+    #loading.show { display: flex; }
+    .loading-ring {
+      width: 48px; height: 48px;
+      border: 2px solid var(--border);
+      border-top-color: var(--green);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .loading-text { font-size: 11px; color: var(--green-dim); letter-spacing: 0.15em; }
+
+    /* ── D3 Graph Elements ────────────────────────────────────── */
+    .link { stroke-opacity: 0.6; }
+    .link.faded { stroke-opacity: 0.06; }
+    .link.highlighted { stroke-opacity: 1; }
+    .node-group { cursor: pointer; }
+    .node-group.faded { opacity: 0.12; }
+    .node-label { font-family: var(--font); pointer-events: none; }
+
+    /* ── Tooltip ──────────────────────────────────────────────── */
+    #tooltip {
+      position: fixed; pointer-events: none;
+      background: var(--bg2); border: 1px solid var(--border2);
+      padding: 10px 12px; border-radius: var(--radius);
+      font-size: 10px; min-width: 160px;
+      box-shadow: 0 0 20px rgba(57,255,20,0.1);
+      opacity: 0; transition: opacity 0.15s; z-index: 50;
+    }
+    .tt-name { font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+    .tt-row { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; border-bottom: 1px solid var(--border); }
+    .tt-row .k { color: var(--text-dim); }
+    .tt-row .v { color: var(--text); }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ── Header ─────────────────────────────────────────────── -->
+  <header id="header">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+          <rect x="2" y="2" width="5" height="5" stroke="#39ff14" stroke-width="1.2" fill="none"/>
+          <rect x="9" y="9" width="5" height="5" stroke="#39ff14" stroke-width="1.2" fill="none"/>
+          <circle cx="4.5" cy="4.5" r="1.5" fill="#39ff14" opacity="0.8"/>
+          <circle cx="11.5" cy="11.5" r="1.5" fill="#39ff14" opacity="0.8"/>
+          <line x1="7" y1="4.5" x2="9" y2="4.5" stroke="#00d4ff" stroke-width="1"/>
+          <line x1="9" y1="4.5" x2="9" y2="9" stroke="#00d4ff" stroke-width="1"/>
+          <line x1="4.5" y1="7" x2="4.5" y2="9" stroke="#ff6b35" stroke-width="1"/>
+          <line x1="4.5" y1="9" x2="9" y2="9" stroke="#ff6b35" stroke-width="1"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">JAVA LOGIC VISUALIZER</div>
+        <div class="brand-sub">Class Dependency Graph · v2.0.0</div>
+      </div>
+    </div>
+
+    <span id="source-badge" class="source-badge demo">◎ DEMO DATA</span>
+
+    <div class="header-spacer"></div>
+
+    <div class="header-stat"><div class="lbl">NODES</div><div class="val" id="hdr-nodes">5</div></div>
+    <div class="header-stat"><div class="lbl">EDGES</div><div class="val" id="hdr-edges">7</div></div>
+    <div class="header-stat"><div class="lbl">METHODS</div><div class="val" id="hdr-methods">24</div></div>
+
+    <div style="width:1px;height:20px;background:var(--border);margin:0 4px"></div>
+
+    <button class="btn primary" id="btn-upload">⬆ OPEN FILES</button>
+    <button class="btn" id="btn-demo">◎ DEMO</button>
+    <button class="btn" id="btn-clear">CLEAR</button>
+  </header>
+
+  <!-- ── Main Content ───────────────────────────────────────── -->
+  <div id="content">
+
+    <!-- Left Panel -->
+    <aside id="panel">
+      <div class="section-hdr">// CLASS REGISTRY <span class="count" id="reg-count">5</span></div>
+      <div class="section-scroll" id="node-list" style="flex:0 0 auto"></div>
+
+      <div class="section-hdr" style="margin-top:4px">// SYSTEM STATS</div>
+      <div id="stats-list"></div>
+
+      <div class="section-hdr" style="margin-top:4px">// LEGEND</div>
+      <div class="legend-wrap">
+        <div class="legend-sub">NODE TYPES</div>
+        <div class="legend-item"><div class="legend-dot" style="background:#b44fff;box-shadow:0 0 4px #b44fff"></div><span style="color:#b44fff">ABSTRACT</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:#00d4ff;box-shadow:0 0 4px #00d4ff"></div><span style="color:#00d4ff">INTERFACE</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:#39ff14;box-shadow:0 0 4px #39ff14"></div><span style="color:#39ff14">CLASS</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ffd700;box-shadow:0 0 4px #ffd700"></div><span style="color:#ffd700">SERVICE</span></div>
+        <div class="legend-item"><div class="legend-dot" style="background:#ff6b35;box-shadow:0 0 4px #ff6b35"></div><span style="color:#ff6b35">CTRL / REPO</span></div>
+        <div class="legend-sub" style="margin-top:8px">EDGE TYPES</div>
+        <div class="legend-item"><div class="legend-line" style="background:#00d4ff"></div><span>EXTENDS</span></div>
+        <div class="legend-item"><div class="legend-line" style="background:#b44fff"></div><span>IMPLEMENTS</span></div>
+        <div class="legend-item"><div class="legend-line" style="background:#ff6b35"></div><span>CALLS</span></div>
+        <div class="legend-item"><div class="legend-line" style="background:#ffd700"></div><span>USES</span></div>
+      </div>
+
+      <div id="inspector-wrap" style="flex:1;display:flex;flex-direction:column;overflow:hidden">
+        <div id="inspector-empty" class="empty-hint">
+          <div class="empty-hint-inner">
+            <div class="empty-hint-icon">⬡</div>
+            <div>CLICK A NODE</div>
+            <div style="margin-top:4px;opacity:0.6">TO INSPECT</div>
+          </div>
+        </div>
+        <div id="inspector-content" style="display:none;flex:1;overflow:hidden;flex-direction:column">
+          <div class="section-hdr">// NODE INSPECTOR</div>
+          <div class="inspector" id="inspector-body"></div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Graph Canvas -->
+    <main id="graph-wrap">
+      <svg id="graph-svg"></svg>
+      <div id="highlight-badge">⬡ PATH HIGHLIGHT ACTIVE</div>
+      <div id="zoom-label">ZOOM: 100%</div>
+      <div id="zoom-controls">
+        <button class="zoom-btn" id="btn-zoom-in" title="Zoom In">+</button>
+        <button class="zoom-btn" id="btn-zoom-reset" title="Reset">⌂</button>
+        <button class="zoom-btn" id="btn-zoom-out" title="Zoom Out">−</button>
+      </div>
+    </main>
+  </div>
+
+  <!-- Status Bar -->
+  <footer id="status">
+    <div class="status-item">
+      <span class="lbl">SYS</span>
+      <span class="val" style="color:var(--green)">ONLINE</span>
+      <span class="status-dot"></span>
+    </div>
+    <div class="status-sep"></div>
+    <div class="status-item">
+      <span class="lbl">CURSOR</span>
+      <span class="val" id="st-cursor">0,0</span>
+    </div>
+    <div class="status-sep"></div>
+    <div class="status-item">
+      <span class="lbl">SELECTED</span>
+      <span class="val" id="st-selected">NONE</span>
+    </div>
+    <div class="status-sep"></div>
+    <div class="status-item">
+      <span class="lbl">ENGINE</span>
+      <span class="val">D3 FORCE v7</span>
+    </div>
+    <div class="status-sep"></div>
+    <div class="status-item">
+      <span class="lbl">PLATFORM</span>
+      <span class="val" id="st-platform">macOS</span>
+    </div>
+    <div style="flex:1"></div>
+    <div class="status-item" style="color:var(--text-faint);font-size:9px">
+      CLICK NODE TO HIGHLIGHT · DRAG TO REPOSITION · SCROLL TO ZOOM · OPEN FILES TO PARSE
+    </div>
+    <div class="status-sep"></div>
+    <div class="status-item">
+      <span style="color:rgba(57,255,20,0.3);font-size:9px" id="st-time"></span>
+      <span class="cursor-blink"></span>
+    </div>
+  </footer>
+</div>
+
+<!-- ── Upload Modal ──────────────────────────────────────────── -->
+<div id="modal-overlay">
+  <div id="modal">
+    <div class="modal-hdr">
+      <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+        <rect x="1" y="1" width="5" height="5" stroke="#39ff14" stroke-width="1" fill="none"/>
+        <rect x="8" y="8" width="5" height="5" stroke="#39ff14" stroke-width="1" fill="none"/>
+        <circle cx="3.5" cy="3.5" r="1.2" fill="#39ff14"/>
+        <circle cx="10.5" cy="10.5" r="1.2" fill="#39ff14"/>
+        <line x1="6" y1="3.5" x2="8" y2="3.5" stroke="#00d4ff" stroke-width="0.8"/>
+        <line x1="8" y1="3.5" x2="8" y2="8" stroke="#00d4ff" stroke-width="0.8"/>
+      </svg>
+      <span class="modal-title">⬆ JAVA SOURCE PARSER <span style="font-size:9px;color:var(--text-dim);font-weight:400">v2.0.0</span></span>
+      <button class="btn" id="btn-modal-close">✕ CLOSE</button>
+    </div>
+    <div class="modal-body">
+      <!-- Drop zone (fallback for drag-drop) -->
+      <div id="drop-zone">
+        <input type="file" id="file-input" accept=".java,.zip" multiple />
+        <div class="drop-icon">⬡</div>
+        <div class="drop-title">DROP .JAVA FILES OR .ZIP ARCHIVE HERE</div>
+        <div class="drop-sub">or click to browse · max 50 files per parse</div>
+      </div>
+
+      <!-- Native picker buttons (Electron only) -->
+      <div class="picker-row" id="native-pickers">
+        <button class="picker-btn" id="btn-pick-files">
+          <span class="icon">📄</span>
+          <span class="label">SELECT FILES</span>
+          <span class="sub">.java or .zip files</span>
+        </button>
+        <button class="picker-btn" id="btn-pick-folder">
+          <span class="icon">📁</span>
+          <span class="label">SELECT FOLDER</span>
+          <span class="sub">Scan entire project</span>
+        </button>
+      </div>
+
+      <div id="file-list"></div>
+      <div id="error-list"></div>
+    </div>
+    <div class="modal-footer">
+      <span class="hint">SUPPORTED: .java (single/multiple) · .zip archive · folder scan · Extracts: class hierarchy, inheritance, interface implementation, field-based dependencies</span>
+      <button class="btn" id="btn-parse" disabled>▶ PARSE & VISUALIZE</button>
+      <button class="btn accent" id="btn-demo-modal">◎ DEMO</button>
+    </div>
+  </div>
+</div>
+
+<!-- Tooltip -->
+<div id="tooltip"></div>
+
+<!-- Loading -->
+<div id="loading">
+  <div class="loading-ring"></div>
+  <div class="loading-text">PARSING JAVA SOURCE...</div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,67 @@
+{
+  "name": "java-logic-visualizer",
+  "version": "2.0.0",
+  "description": "Java Class Dependency Graph Visualizer — Geek Edition",
+  "main": "src/main.js",
+  "author": "Java Logic Visualizer",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "build:mac-arm": "electron-builder --mac --arm64",
+    "build:mac-x64": "electron-builder --mac --x64",
+    "build:mac-universal": "electron-builder --mac --universal",
+    "build": "electron-builder --mac --universal"
+  },
+  "dependencies": {
+    "adm-zip": "^0.5.17"
+  },
+  "devDependencies": {
+    "electron": "^33.4.11",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.javalogicvisualizer.app",
+    "productName": "Java Logic Visualizer",
+    "copyright": "Copyright © 2026",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "node_modules/adm-zip/**/*",
+      "!node_modules/electron-builder/**/*",
+      "!node_modules/electron/**/*"
+    ],
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "icon": "src/assets/icon.icns",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    },
+    "dmg": {
+      "title": "Java Logic Visualizer",
+      "background": null,
+      "window": {
+        "width": 540,
+        "height": 380
+      }
+    }
+  }
+}
